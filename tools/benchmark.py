@@ -425,12 +425,37 @@ def render_markdown(
     return "\n".join(lines)
 
 
+def detect_api_key() -> str | None:
+    """Detect the TensorFold API key without an explicit --api-key.
+
+    Preference order: TENSORFOLD_API_KEY (the key itself), then the API_KEY_FILE
+    path, then the key file that start.sh auto-generates under ~/.local/state
+    (the recipe's STATE_DIR default). An explicit --api-key wins over all of these.
+    """
+    env_key = os.environ.get("TENSORFOLD_API_KEY")
+    if env_key:
+        return env_key
+    key_file = os.environ.get("API_KEY_FILE")
+    if not key_file:
+        key_file = str(Path.home() / ".local" / "state" / "qwen4-cyber-tf" / "api_key")
+    try:
+        value = Path(key_file).read_text(encoding="utf-8").strip()
+    except OSError:
+        return None
+    return value or None
+
+
 def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--url", default=os.environ.get("API_URL", "http://127.0.0.1:18300"))
     parser.add_argument("--model", default=os.environ.get("MODEL_NAME", "qwen4-35b-fp8-cyber"))
     parser.add_argument("--label", default="Qwen4-35B-A3B FP8 Cyber", help="Model name used in report headings")
-    parser.add_argument("--api-key", default=os.environ.get("TENSORFOLD_API_KEY"))
+    parser.add_argument(
+        "--api-key",
+        default=detect_api_key(),
+        help="Bearer key for the endpoint; defaults to TENSORFOLD_API_KEY, API_KEY_FILE, "
+        "or the generated key in ~/.local/state/qwen4-cyber-tf/api_key",
+    )
     parser.add_argument("--mtp", choices=["on", "off", "both"], default="both")
     parser.add_argument("--workloads", nargs="+", choices=["prose", "python"], default=None)
     parser.add_argument("--concurrency", type=int, nargs="+", default=[1, 2, 3, 4])

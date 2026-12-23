@@ -13,8 +13,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Include attribution, a per-request diagnostic and a separate upstream image for rollback.
 - Full streaming benchmark sweep in the README: decode ×1–×4 (Prose and Python) and
   a prefill sweep from 4K to 128K, with MTP on and off.
+- `tools/benchmark.py` auto-detects the API key: `TENSORFOLD_API_KEY`, then the
+  `API_KEY_FILE` path, then the key start.sh generates at
+  `~/.local/state/qwen4-cyber-tf/api_key`; an explicit `--api-key` still wins.
 
 ### Changed
+
+README restructured as **Performance ahead of Configuration**: the single-stream
+trial table is replaced by the full streaming sweep, with the old numbers removed.
 
 ### Fixed
 

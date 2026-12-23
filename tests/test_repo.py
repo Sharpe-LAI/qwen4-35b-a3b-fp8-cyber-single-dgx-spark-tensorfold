@@ -1066,6 +1066,40 @@ raise SystemExit(1)
         self.assertIn("unittest/pytest", python_prompt)
         self.assertGreater(len(python_prompt), 500)
 
+    def test_benchmark_api_key_detection(self) -> None:
+        module = load_benchmark_module()
+        with tempfile.TemporaryDirectory() as home:
+            base_env = {"HOME": home, "PATH": os.environ.get("PATH", "")}
+
+            # No environment key and no generated key file: the default is None.
+            with mock.patch.dict(os.environ, dict(base_env), clear=True):
+                self.assertIsNone(parse_benchmark_args(module).api_key)
+
+            # start.sh's auto-generated key under ~/.local/state is detected.
+            key_file = Path(home) / ".local/state/qwen4-cyber-tf/api_key"
+            key_file.parent.mkdir(parents=True)
+            key_file.write_text("generated-key\n", encoding="utf-8")
+            with mock.patch.dict(os.environ, dict(base_env), clear=True):
+                self.assertEqual(parse_benchmark_args(module).api_key, "generated-key")
+
+            # An exported TENSORFOLD_API_KEY wins over the generated key file.
+            env = dict(base_env)
+            env["TENSORFOLD_API_KEY"] = "env-key"
+            with mock.patch.dict(os.environ, env, clear=True):
+                self.assertEqual(parse_benchmark_args(module).api_key, "env-key")
+
+            # API_KEY_FILE points at an explicit key file that is read.
+            custom = Path(home) / "custom.key"
+            custom.write_text("custom-key", encoding="utf-8")
+            env = dict(base_env)
+            env["API_KEY_FILE"] = str(custom)
+            with mock.patch.dict(os.environ, env, clear=True):
+                self.assertEqual(parse_benchmark_args(module).api_key, "custom-key")
+
+            # An explicit --api-key still wins over everything.
+            explicit = parse_benchmark_args(module, "--api-key", "explicit-key")
+            self.assertEqual(explicit.api_key, "explicit-key")
+
     def test_benchmark_prefill_uses_prefill_runs(self) -> None:
         module = load_benchmark_module()
         args = SimpleNamespace(
