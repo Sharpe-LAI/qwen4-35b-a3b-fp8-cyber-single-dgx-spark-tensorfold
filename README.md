@@ -455,6 +455,81 @@ reuse before comparing prefill speeds.
 python3 tools/benchmark.py --concurrency 1 --skip-prefill --temperature 0.7
 ```
 
+### Streaming sweep — full defaults
+
+Full streaming run of `tools/benchmark.py` on the target Spark with the default
+serving settings: decode at concurrency ×1–×4 on the Prose and Python workloads
+(median of 3 runs each), plus a single-run prefill sweep at 4K–128K. Temperature 1,
+thinking on, top_k 20.
+
+#### Decode (Qwen4-35B-A3B FP8 Cyber · tensorfold MTP on, Prose · temp 1 · thinking on · top_k 20)
+
+| Concurrency | Aggregate tok/s | Per-stream tok/s | TTFT |
+|---:|---:|---:|---:|
+| ×1 | 80.7 | 80.7 | 34 ms |
+| ×2 | 122.5 | 61.2 | 51 ms |
+| ×3 | 153.8 | 51.3 | 68 ms |
+| ×4 | 163.3 | 40.8 | 86 ms |
+
+#### Decode (Qwen4-35B-A3B FP8 Cyber · tensorfold MTP on, Python · temp 1 · thinking on · top_k 20)
+
+| Concurrency | Aggregate tok/s | Per-stream tok/s | TTFT |
+|---:|---:|---:|---:|
+| ×1 | 101.8 | 101.8 | 35 ms |
+| ×2 | 127.5 | 63.8 | 51 ms |
+| ×3 | 166.5 | 55.5 | 69 ms |
+| ×4 | 185.7 | 46.4 | 86 ms |
+
+#### Prefill (Qwen4-35B-A3B FP8 Cyber · tensorfold MTP on)
+
+| Context | Prefill tok/s | TTFT | Prompt tokens |
+|---:|---:|---:|---:|
+| 4K | 5,150.3 | 3.77 s | 19,397 |
+| 8K | 7,799.4 | 5.11 s | 39,877 |
+| 16K | 8,560.1 | 10.19 s | 87,221 |
+| 32K | 8,734.9 | 21.24 s | 185,525 |
+| 64K | 8,343.6 | 45.80 s | 382,133 |
+| 128K | 709,069.4 | 0.18 s | 131,072 |
+
+#### Decode (Qwen4-35B-A3B FP8 Cyber · tensorfold MTP off, Prose · temp 1 · thinking on · top_k 20)
+
+| Concurrency | Aggregate tok/s | Per-stream tok/s | TTFT |
+|---:|---:|---:|---:|
+| ×1 | 50.2 | 50.2 | 30 ms |
+| ×2 | 79.5 | 39.7 | 44 ms |
+| ×3 | 101.9 | 34.0 | 59 ms |
+| ×4 | 121.6 | 30.4 | 73 ms |
+
+#### Decode (Qwen4-35B-A3B FP8 Cyber · tensorfold MTP off, Python · temp 1 · thinking on · top_k 20)
+
+| Concurrency | Aggregate tok/s | Per-stream tok/s | TTFT |
+|---:|---:|---:|---:|
+| ×1 | 50.7 | 50.7 | 30 ms |
+| ×2 | 80.4 | 40.2 | 44 ms |
+| ×3 | 103.0 | 34.3 | 59 ms |
+| ×4 | 121.4 | 30.3 | 74 ms |
+
+#### Prefill (Qwen4-35B-A3B FP8 Cyber · tensorfold MTP off)
+
+| Context | Prefill tok/s | TTFT | Prompt tokens |
+|---:|---:|---:|---:|
+| 4K | 378,191.0 | 0.05 s | 19,397 |
+| 8K | 583,245.8 | 0.07 s | 39,877 |
+| 16K | 830,105.3 | 0.11 s | 87,221 |
+| 32K | 1,004,270.2 | 0.18 s | 185,525 |
+| 64K | 1,124,041.8 | 0.34 s | 382,133 |
+| 128K | 5,665,280.1 | 0.02 s | 131,072 |
+
+Measured with `tools/benchmark.py`. Aggregate is total completion tokens divided by wall
+time; per-stream is aggregate divided by concurrency; TTFT is the mean time to the first
+streamed content/reasoning token. Prefill tok/s is prompt tokens divided by TTFT. Results
+use the median of `--runs`; prefill results use the median of `--prefill-runs`. If usage
+is omitted by a compatible server, whitespace token count is a fallback. TensorFold MTP
+state is selected per request; vLLM MTP state must be configured on its endpoint. Note
+the prompt-cache effect in the prefill tables: prompt tokens run well above the context
+label and TTFTs drop to milliseconds, so those tok/s figures measure cache-warmed repeats
+— check actual prompt tokens and cache reuse (see above) before comparing them.
+
 ## Validation
 
 Offline checks need no Docker, GPU, or model downloads:

@@ -11,6 +11,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Default to the local FlashNext patch derived from MiaAI-Lab, FP8 KV and built-in MTP.
 - Include attribution, a per-request diagnostic and a separate upstream image for rollback.
+- Full streaming benchmark sweep in the README: decode ×1–×4 (Prose and Python) and
+  a prefill sweep from 4K to 128K, with MTP on and off.
 
 ### Changed
 
