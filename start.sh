@@ -82,7 +82,14 @@ URL="http://$API_HOST:$PORT"
 model_sub=$(model_snapshot)
 model_rel=${model_sub#"$HF_CACHE"/}
 [[ "$model_rel" != "$model_sub" ]] || die "HF_CACHE must be an absolute path"
-MODEL_ARG="/root/.cache/huggingface/$model_rel"
+container_hf=/root/.cache/huggingface
+runtime_args=()
+if [[ "$engine_profile" == flashnext-v1 ]]; then
+  container_hf=/huggingface
+  runtime_args=(--user "$(id -u):$(id -g)" -e HOME=/cache -e HF_HOME=/huggingface)
+  source ./scripts/flashnext.sh
+fi
+MODEL_ARG="$container_hf/$model_rel"
 
 SERVE_ARGS=(
   --context "$CONTEXT"
@@ -99,9 +106,12 @@ elif [[ "$DRAFTS" == "dflash2" ]]; then
   drafter_sub=$(drafter_snapshot)
   drafter_rel=${drafter_sub#"$HF_CACHE"/}
   [[ "$drafter_rel" != "$drafter_sub" ]] || die "HF_CACHE must be an absolute path"
-  SERVE_ARGS+=(--drafter "/root/.cache/huggingface/$drafter_rel")
+  SERVE_ARGS+=(--drafter "$container_hf/$drafter_rel")
 fi
 
+if [[ "$engine_profile" == flashnext-v1 ]]; then
+  SERVE_ARGS+=(--backend cuda --kv-cache fp8)
+fi
 ENV_ARGS=(-e "HF_HUB_OFFLINE=$HF_HUB_OFFLINE")
 while IFS='=' read -r name _; do
   case "$name" in
@@ -122,7 +132,8 @@ RUN_CMD=(
   --gpus all --ipc=host --network host
   --ulimit memlock=-1 --ulimit stack=67108864
   "${ENV_ARGS[@]}" "${KEY_ARGS[@]}"
-  -v "$HF_CACHE:/root/.cache/huggingface:ro"
+  "${runtime_args[@]}"
+  -v "$HF_CACHE:$container_hf:ro"
   -v "$KERNEL_CACHE:/cache"
   "$IMAGE"
   serve "$MODEL_ARG"
@@ -167,6 +178,14 @@ python3 "$REPO_ROOT/scripts/validate_checkpoint.py" "$model_sub" qwen4 || \
 if [[ "$DRAFTS" == "dflash2" ]]; then
   python3 "$REPO_ROOT/scripts/validate_checkpoint.py" "$drafter_sub" drafter || \
     die "Drafter snapshot is incomplete or invalid: $drafter_sub; run scripts/prepare.sh to repair it"
+fi
+
+if [[ "$engine_profile" == flashnext-v1 ]]; then
+  image_matches_config || die "Unexpected image profile. Rebuild with scripts/prepare.sh --image-only --rebuild"
+  docker run --rm --entrypoint /bin/sh "${runtime_args[@]}" \
+    -v "$HF_CACHE:$container_hf:ro" -v "$KERNEL_CACHE:/cache" "$IMAGE" \
+    -ec 'test -r "$1/config.json" && test -w /cache' sh "$MODEL_ARG" || \
+    die "Model or kernel cache inaccessible to the container user"
 fi
 
 if [[ "$MODE" == "restart" ]] && running; then

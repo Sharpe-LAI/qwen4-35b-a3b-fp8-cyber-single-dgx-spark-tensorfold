@@ -9,6 +9,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Default to the local FlashNext patch derived from MiaAI-Lab, FP8 KV and built-in MTP.
+- Include attribution, a per-request diagnostic and a separate upstream image for rollback.
+
 ### Changed
 
 ### Fixed

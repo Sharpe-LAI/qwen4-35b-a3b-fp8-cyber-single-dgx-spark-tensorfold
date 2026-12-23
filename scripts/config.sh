@@ -51,7 +51,16 @@ DRAFTER_REVISION="${DRAFTER_REVISION:-162f0a55c9d0649a91eaf7d4514df15f6c5c95c8}"
 # Docker and the TensorFold native CUDA build (-Dgpu=spark, every model family
 # including the qwen4 family).
 TF_REPO="${TF_REPO:-https://github.com/ashhart/TensorFold.git}"
-TF_REF="${TF_REF:-dcb30798b53d3b49da5f5bf829f9460ad80c9dcc}"
+# Older offline bundles and explicit custom pins retain the original builder.
+FLASHNEXT_REF=3d0b1b5043a04b595c9ec5241af0f731054613df
+TF_REF="${TF_REF:-$FLASHNEXT_REF}"
+if [[ "$TF_REF" == "$FLASHNEXT_REF" ]]; then
+  engine_profile=flashnext-v1
+  engine_dockerfile=Dockerfile
+else
+  engine_profile=main
+  engine_dockerfile=Dockerfile.upstream
+fi
 ZIG_VERSION="${ZIG_VERSION:-0.17.0}"
 ZIG_SHA256="${ZIG_SHA256:-9e8d11661d4ae3bd57702a3832781e23ad151dde5798e16a5ccd503f65234ff8}"
 TF_RELEASE_VERSION="${TF_RELEASE_VERSION:-1.4.7}"
@@ -59,7 +68,7 @@ TF_RELEASE_URL="${TF_RELEASE_URL:-https://github.com/ashhart/TensorFold/releases
 TF_RELEASE_AARCH64_SHA256="${TF_RELEASE_AARCH64_SHA256:-6083bfb04371858f87b5a4f3831ffe34d89aadf2201f1fb4bae350241bc32571}"
 TF_SM="${TF_SM:-121}"
 BASE_IMAGE="${BASE_IMAGE:-nvcr.io/nvidia/pytorch:26.07-py3}"
-IMAGE="${IMAGE:-tensorfold-qwen4-cyber:main-${TF_REF:0:7}-sm${TF_SM}}"
+IMAGE="${IMAGE:-tensorfold-qwen4-cyber:${engine_profile}-${TF_REF:0:7}-sm${TF_SM}}"
 CONTAINER_NAME="${CONTAINER_NAME:-qwen4-cyber-tf}"
 
 # LAN access is the requested default. start.sh requires or generates an API key.
@@ -76,15 +85,18 @@ TEMPERATURE="${TEMPERATURE:-1.0}"
 TOP_P="${TOP_P:-1.0}"
 TOP_K="${TOP_K:-0}"
 
-# Engine switches. These are passed through to the container. The Qwen4
-# (qwen4_moe) CUDA family reads no family-specific engine variables of its own.
+# FlashNext-specific settings are applied at launch by scripts/flashnext.sh.
 export TENSORFOLD_MEMORY_RESERVE_GIB="${TENSORFOLD_MEMORY_RESERVE_GIB:-8}"
 export TENSORFOLD_NO_UPDATE_CHECK="${TENSORFOLD_NO_UPDATE_CHECK:-1}"
 export HF_HUB_OFFLINE="${HF_HUB_OFFLINE:-0}"
 
 # Storage and lifecycle.
 HF_CACHE="${HF_CACHE:-${HF_HOME:-$HOME/.cache/huggingface}}"
-KERNEL_CACHE="${KERNEL_CACHE:-$HOME/.cache/tensorfold-qwen4-cyber}"
+if [[ "$engine_profile" == flashnext-v1 ]]; then
+  KERNEL_CACHE="${KERNEL_CACHE:-$HOME/.cache/tensorfold-qwen4-cyber-flashnext-v1}"
+else
+  KERNEL_CACHE="${KERNEL_CACHE:-$HOME/.cache/tensorfold-qwen4-cyber}"
+fi
 STATE_DIR="${STATE_DIR:-$HOME/.local/state/qwen4-cyber-tf}"
 LOG_DIR="${LOG_DIR:-$HOME/.cache/tensorfold-qwen4-cyber/logs}"
 API_KEY_FILE="${API_KEY_FILE:-$STATE_DIR/api_key}"
@@ -164,4 +176,16 @@ warn_if_no_hf_token() {
   HF_KEY_WARNING_SHOWN=1
   warn "No Hugging Face token detected; unauthenticated downloads can be slower or rate-limited. Set HF_TOKEN or run 'hf auth login' for faster downloads."
   return 0
+}
+
+# Offline and online builds use the same compatibility check.
+image_matches_config() {
+  local ref sm profile
+  ref=$(docker image inspect -f '{{index .Config.Labels "tf.ref"}}' "$IMAGE" 2>/dev/null) || return 1
+  sm=$(docker image inspect -f '{{index .Config.Labels "tf.sm"}}' "$IMAGE" 2>/dev/null) || return 1
+  [[ "$ref" == "$TF_REF" && "$sm" == "$TF_SM" ]] || return 1
+  if [[ "$engine_profile" == flashnext-v1 ]]; then
+    profile=$(docker image inspect -f '{{index .Config.Labels "tf.profile"}}' "$IMAGE" 2>/dev/null) || return 1
+    [[ "$profile" == "$engine_profile" ]]
+  fi
 }

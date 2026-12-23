@@ -30,8 +30,8 @@ This repository is an all-in-one recipe: Docker build, Hugging Face download, mo
 configuration, start/stop/status scripts, an OpenAI-compatible API, offline bundling, and
 validation. Model weights are downloaded at runtime and are never stored in Git.
 
-> **Compatibility note.** This recipe uses upstream TensorFold's native CUDA server
-> (`tensorfold-native`, the `-Dgpu=spark` product build) at the pinned commit below; its
+> **Compatibility note.** This recipe builds TensorFold's native CUDA server with the
+> [FlashNext patch](patches/flashnext.patch) from [MiaAI-Lab](CREDITS.md). Its
 > `qwen4` family (Flash Next) serves the checkpoint's FP8 block-quantized weights
 > directly — the family parses the checkpoint's `quantization_config` (`fp8`,
 > 128×128 weight blocks, dynamic activations, `modules_to_not_convert` exclusions).
@@ -158,13 +158,13 @@ Select another file explicitly with `MODEL_CONFIG=/path/to/file ./start.sh`.
 | `MEM_CHECK` | `1` | `1` runs the host memory preflight. |
 | `MEM_NEED_GIB` | `100` | Estimated host memory needed by the preflight. |
 | `HF_CACHE` | `$HOME/.cache/huggingface` | HF cache mounted read-only into the container. |
-| `KERNEL_CACHE` | `$HOME/.cache/tensorfold-qwen4-cyber` | CUDA kernel cache mounted at `/cache`. |
+| `KERNEL_CACHE` | `$HOME/.cache/tensorfold-qwen4-cyber-flashnext-v1` | CUDA kernel cache mounted at `/cache`. |
 | `STATE_DIR` | `$HOME/.local/state/qwen4-cyber-tf` | Locks, generated key, runtime state. |
 | `LOG_DIR` | `$HOME/.cache/tensorfold-qwen4-cyber/logs` | Archived container logs. |
 | `CONTAINER_NAME` | `qwen4-cyber-tf` | Docker container name. |
-| `IMAGE` | `tensorfold-qwen4-cyber:main-dcb3079-sm121` | Docker image name; leave unchanged. |
-| `TF_REF` / `TF_SM` | `dcb30798…` / `121` | Pinned TensorFold commit and CUDA arch. |
-| `BASE_IMAGE` | `nvcr.io/nvidia/pytorch:26.07-py3` | NVIDIA base image for the build. |
+| `IMAGE` | `tensorfold-qwen4-cyber:flashnext-v1-3d0b1b5-sm121` | Docker image name; leave unchanged. |
+| `TF_REF` / `TF_SM` | `3d0b1b50…` / `121` | Pinned TensorFold commit and CUDA arch. |
+| `BASE_IMAGE` | `nvcr.io/nvidia/pytorch:26.07-py3` | Fallback builder only. The default uses NVIDIA CUDA 13.0.2. |
 
 The full window plus one stream is the requested default. If the Spark runs out of memory,
 lower `CONTEXT`, `PROMPT_CACHE_GIB`, or both. `MEM_CHECK=0` does not make an unfitting
@@ -249,11 +249,35 @@ scripts/prepare.sh --rebuild       # force an image rebuild
 scripts/prepare.sh --cache-dir /path/to/cache   # use a non-default HF cache
 ```
 
-The Dockerfile uses `nvcr.io/nvidia/pytorch:26.07-py3` and builds `tensorfold-native`
-(the `-Dgpu=spark` product build, every model family including `qwen4`) from TensorFold
-commit `dcb30798b53d3b49da5f5bf829f9460ad80c9dcc` with Zig 0.17.0 and `nvcc` for SM12.1.
-The grammar library and notices come from the SHA-256-verified official TensorFold
-v1.4.7 linux-aarch64 release. The image contains no model weights.
+The default build fetches [TensorFold at 3d0b1b5](https://github.com/ashhart/TensorFold/tree/3d0b1b5043a04b595c9ec5241af0f731054613df)
+and applies the local FlashNext patch. It uses CUDA 13.0.2, Zig 0.17.0 and
+xgrammar v0.2.8. No MiaAI checkout, additional model or external drafter is
+required for MTP. See [credits and provenance](CREDITS.md).
+
+### Upgrading an existing Spark
+
+Keep your model cache, API key and local settings. Remove explicit `TF_REF`
+and `IMAGE` overrides if they select an older build. Run from the repository root.
+
+```bash
+./scripts/prepare.sh --image-only
+DRY_RUN=1 ./start.sh
+./start.sh restart
+./scripts/check-mtp.sh | tee flashnext.jsonl
+```
+
+The restart replaces the running container. The new image and kernel cache have
+separate names. The launcher mounts the checkpoint read-only as the invoking
+user. FP8 KV, FP8 projections and CUDA decode graphs are on by default for MTP.
+DFlash2 disables decode graphs. See [runtime settings](scripts/flashnext.sh).
+
+For the previous upstream build, use the following command. Any other custom
+TensorFold revision also selects `Dockerfile.upstream`. Keep using the same
+override for later commands, or put it in `model-config.env` to persist it.
+
+```bash
+TF_REF=dcb30798b53d3b49da5f5bf829f9460ad80c9dcc ./start.sh restart
+```
 
 If no Hugging Face token is configured, `prepare.sh` warns before downloading. For faster
 or less rate-limited downloads:
@@ -410,20 +434,26 @@ pass it with `--api-key` or export `TENSORFOLD_API_KEY` first.
 
 ## Measured results
 
-No benchmark numbers are published for this variant yet: this development environment has
-no DGX Spark or NVIDIA GPU. Run the benchmark on the target Spark after starting the
-server, then paste the generated tables here:
+The original single-Spark trial of the FlashNext settings used the Sharpe FP8
+checkpoint and the source revision credited below. These medians are from
+three non-streaming requests per mode and task with one stream, 256 output
+tokens, temperature 0.7, top-k 20 and high reasoning effort.
+
+| Task | MTP off, end-to-end tok/s | MTP on, end-to-end tok/s | MTP on, server decode tok/s | Median draft acceptance |
+|---|---:|---:|---:|---:|
+| Prose | 50.65 | 82.24 | 84.05 | 54.1% |
+| Python | 49.79 | 100.13 | 106.08 | 68.8% |
+
+These figures predate the local patch packaging. Recheck your own build with
+`./scripts/check-mtp.sh`. The diagnostic uses the prompts in
+`tools/benchmark.py`, reports server counters, and compares first and repeated
+prompts. The separate streaming benchmark below uses a different timer.
+Its prefill labels count generated words. Check actual prompt tokens and cache
+reuse before comparing prefill speeds.
 
 ```bash
-python3 tools/benchmark.py   # decode ×1–×4 + prefill 4K–128K, MTP on and off
+python3 tools/benchmark.py --concurrency 1 --skip-prefill --temperature 0.7
 ```
-
-Measurement notes for runs pasted here: measured with `tools/benchmark.py`. Aggregate is
-total completion tokens divided by wall time; per-stream is aggregate divided by concurrency;
-TTFT is the mean time to the first streamed content/reasoning token. Prefill tok/s is prompt
-tokens divided by TTFT. Results use the median of `--runs`. If usage is omitted by a
-compatible server, whitespace token count is a fallback. TensorFold MTP state is selected per
-request; vLLM MTP state must be configured on its endpoint.
 
 ## Validation
 
@@ -477,8 +507,10 @@ are recorded in [`CHANGELOG.md`](CHANGELOG.md) using the
 
 ## Licenses
 
-The recipe code is provided under the MIT license in `LICENSE`. TensorFold is Apache-2.0; its
-license, notices, and third-party notices are copied into the image. The NVIDIA base image and
+Sharpe-LAI's original recipe code is MIT-licensed. The adapted Dockerfile,
+FlashNext runtime settings and patch are covered by [Apache-2.0](licenses/miaai/LICENSE)
+and the applicable [third-party notices](licenses/tensorfold/THIRD_PARTY_NOTICES.md).
+The default image includes these files under `/opt/tensorfold/share/doc/`. The NVIDIA base image and
 its software remain under NVIDIA's terms.
 
 The model checkpoint (`sharpe-nl/Qwen4-35B-A3B-FP8-Cyber`, its BF16 base

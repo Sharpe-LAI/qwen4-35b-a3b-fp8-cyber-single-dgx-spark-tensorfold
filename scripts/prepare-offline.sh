@@ -82,15 +82,8 @@ if (( ! SKIP_PREPARE )); then
   fi
 fi
 
-image_ready() {
-  command -v docker >/dev/null 2>&1 || return 1
-  local ref sm
-  ref=$(docker image inspect -f '{{index .Config.Labels "tf.ref"}}' "$IMAGE" 2>/dev/null || true)
-  sm=$(docker image inspect -f '{{index .Config.Labels "tf.sm"}}' "$IMAGE" 2>/dev/null || true)
-  [[ "$ref" == "$TF_REF" && "$sm" == "$TF_SM" ]]
-}
 
-if [[ -z "$IMAGE_ARCHIVE" ]] && ! image_ready; then
+if [[ -z "$IMAGE_ARCHIVE" ]] && ! image_matches_config; then
   if [[ "$SKIP_PREPARE" != "0" ]]; then
     die "No compatible local Docker image. Build the image or provide --image-archive"
   fi

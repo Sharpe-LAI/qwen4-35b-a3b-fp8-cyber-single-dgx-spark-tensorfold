@@ -3,13 +3,22 @@ Third-party notices
 TensorFold engine
   https://github.com/ashhart/TensorFold
   Apache License 2.0. The Docker image includes the upstream LICENSE, NOTICE,
-  THIRD_PARTY_NOTICES.md, and LICENSES directory from the pinned release.
+  THIRD_PARTY_NOTICES.md, and LICENSES directory. See licenses/tensorfold/.
+
+FlashNext optimizations and adapted Dockerfile and launch settings
+  Copyright 2026 MiaAI-Lab. Apache License 2.0.
+  https://github.com/MiaAI-Lab/Qwen4-35B-FP8-DGX-Spark/tree/9d5ad0d9143afea23876a37e557eddc2b4670fc4
+  Adapted by Sharpe-LAI. See CREDITS.md and licenses/miaai/NOTICE.
+
+NVIDIA CUDA 13.0.2 base and development images
+  https://hub.docker.com/r/nvidia/cuda
+  NVIDIA software and container terms apply.
 
 Zig toolchain
   https://ziglang.org/
   Downloaded and SHA-256 verified during the image build; retain its license.
 
-NVIDIA PyTorch base image
+NVIDIA PyTorch base image (upstream fallback)
   https://catalog.ngc.nvidia.com/orgs/nvidia/containers/pytorch
   NVIDIA software and container terms apply.
 

@@ -76,18 +76,12 @@ python3 "$SCRIPT_DIR/validate_checkpoint.py" "$model_sub" qwen4
 [[ "$DRAFTS" != "dflash2" ]] || python3 "$SCRIPT_DIR/validate_checkpoint.py" "$(drafter_snapshot)" drafter
 
 command -v docker >/dev/null 2>&1 || die "Docker is required to use the offline image"
-image_matches() {
-  local ref sm
-  ref=$(docker image inspect -f '{{index .Config.Labels "tf.ref"}}' "$IMAGE" 2>/dev/null || true)
-  sm=$(docker image inspect -f '{{index .Config.Labels "tf.sm"}}' "$IMAGE" 2>/dev/null || true)
-  [[ "$ref" == "$TF_REF" && "$sm" == "$TF_SM" ]]
-}
-if ! image_matches; then
+if ! image_matches_config; then
   [[ -f "$WORK_DIR/image.tar" ]] || die "Bundle has no image.tar: $WORK_DIR/image.tar"
   log "Loading offline image from $WORK_DIR/image.tar"
   docker load -i "$WORK_DIR/image.tar"
 fi
-image_matches || die "Offline image does not match the bundle metadata"
+image_matches_config || die "Offline image does not match the bundle metadata"
 log "Offline model and image are ready"
 
 if (( PREPARE_ONLY )); then

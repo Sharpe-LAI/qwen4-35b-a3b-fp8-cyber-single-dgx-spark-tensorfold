@@ -64,10 +64,10 @@ PY
 
 build_image() {
   command -v docker >/dev/null 2>&1 || die "Docker is required to build the image"
-  local have_ref have_sm
-  have_ref=$(docker image inspect -f '{{index .Config.Labels "tf.ref"}}' "$IMAGE" 2>/dev/null || true)
-  have_sm=$(docker image inspect -f '{{index .Config.Labels "tf.sm"}}' "$IMAGE" 2>/dev/null || true)
-  if (( ! REBUILD )) && [[ "$have_ref" == "$TF_REF" && "$have_sm" == "$TF_SM" ]]; then
+  if [[ "$engine_profile" == flashnext-v1 && "$TF_SM" != 121 ]]; then
+    die "The FlashNext profile requires TF_SM=121"
+  fi
+  if (( ! REBUILD )) && image_matches_config; then
     log "Image $IMAGE is already built for TensorFold ${TF_REF:0:7}, SM$TF_SM"
     return
   fi
@@ -80,7 +80,9 @@ build_image() {
   if [[ "$(uname -s)" == "Darwin" ]]; then
     build_jobs=1
   fi
-  docker build \
+  local -a options=(-f "$engine_dockerfile")
+  if (( REBUILD )); then options+=(--no-cache); fi
+  docker build "${options[@]}" \
     --build-arg "BASE_IMAGE=$BASE_IMAGE" \
     --build-arg "TF_REPO=$TF_REPO" \
     --build-arg "TF_REF=$TF_REF" \

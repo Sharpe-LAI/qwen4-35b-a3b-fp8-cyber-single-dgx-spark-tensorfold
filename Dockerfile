@@ -1,78 +1,82 @@
-# syntax=docker/dockerfile:1
-# TensorFold native CUDA server for one GB10/SM12.1 device (Qwen4 MoE FP8).
-# The sharpe-nl FP8 checkpoint is mounted at runtime; it is not baked into this
-# image. Note: the native server's qwen4 family serves the checkpoint's FP8
-# block-quantized weights directly (see README).
-ARG BASE_IMAGE=nvcr.io/nvidia/pytorch:26.07-py3
-FROM ${BASE_IMAGE} AS builder
+# SPDX-License-Identifier: Apache-2.0
+# Adapted by Sharpe-LAI from MiaAI-Lab (Copyright 2026 MiaAI-Lab).
+# Changes: fetch upstream, apply the local patch, check Zig, package notices and label the build.
+FROM nvidia/cuda:13.0.2-devel-ubuntu24.04 AS build
+ARG ZIG_SHA256=9e8d11661d4ae3bd57702a3832781e23ad151dde5798e16a5ccd503f65234ff8
+ARG ZIG_VERSION=0.17.0
+ARG LIBJPEG_TURBO_VERSION=3.1.4.1
+ARG LIBJPEG_TURBO_SHA256=ecae8008e2cc9ade2f2c1bb9d5e6d4fb73e7c433866a056bd82980741571a022
+ARG LIBWEBP_VERSION=1.6.0
+ARG LIBWEBP_SHA256=e4ab7009bf0629fd11982d4c2aa83964cf244cffba7347ecd39019a9e38c4564
+RUN apt-get update && apt-get install -y --no-install-recommends \
+      ca-certificates curl xz-utils git build-essential cmake ninja-build \
+    && rm -rf /var/lib/apt/lists/*
+RUN curl -fsSL -o /tmp/zig.tar.xz "https://ziglang.org/download/${ZIG_VERSION}/zig-aarch64-linux-${ZIG_VERSION}.tar.xz" && \
+    echo "${ZIG_SHA256}  /tmp/zig.tar.xz" | sha256sum -c - && \
+    mkdir -p /opt/zig && tar -xJf /tmp/zig.tar.xz -C /opt/zig --strip-components=1 && rm /tmp/zig.tar.xz && \
+    /opt/zig/zig version
 
-ARG TF_REPO
-ARG TF_REF
-ARG ZIG_VERSION
-ARG ZIG_SHA256
-ARG TF_SM
-ARG TF_RELEASE_URL
-ARG TF_RELEASE_AARCH64_SHA256
-# Optional cap on concurrent build jobs, passed to zig as -j<N>. Docker Desktop
-# on macOS often caps the build VM at a few GiB; the CUDA compile can exhaust
-# it. prepare.sh sets this to 1 on macOS; when unset, zig uses all cores.
+# Build pinned vision decoder libraries (libjpeg-turbo 3.1.4.1 & libwebp 1.6.0) required by TensorFold --vision
+RUN set -eux; \
+    mkdir -p /tmp/vision-src /opt/vision-libs; \
+    curl -fsSL -o /tmp/vision-src/libjpeg-turbo.tar.gz \
+      "https://github.com/libjpeg-turbo/libjpeg-turbo/releases/download/${LIBJPEG_TURBO_VERSION}/libjpeg-turbo-${LIBJPEG_TURBO_VERSION}.tar.gz"; \
+    echo "${LIBJPEG_TURBO_SHA256}  /tmp/vision-src/libjpeg-turbo.tar.gz" | sha256sum -c -; \
+    tar -xzf /tmp/vision-src/libjpeg-turbo.tar.gz -C /tmp/vision-src; \
+    cmake -S "/tmp/vision-src/libjpeg-turbo-${LIBJPEG_TURBO_VERSION}" -B /tmp/vision-src/jpeg-build -G Ninja \
+      -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX=/opt/vision-libs -DCMAKE_INSTALL_LIBDIR=lib \
+      -DENABLE_STATIC=OFF -DWITH_TURBOJPEG=ON; \
+    cmake --build /tmp/vision-src/jpeg-build --target install; \
+    curl -fsSL -o /tmp/vision-src/libwebp.tar.gz \
+      "https://storage.googleapis.com/downloads.webmproject.org/releases/webp/libwebp-${LIBWEBP_VERSION}.tar.gz"; \
+    echo "${LIBWEBP_SHA256}  /tmp/vision-src/libwebp.tar.gz" | sha256sum -c -; \
+    tar -xzf /tmp/vision-src/libwebp.tar.gz -C /tmp/vision-src; \
+    cmake -S "/tmp/vision-src/libwebp-${LIBWEBP_VERSION}" -B /tmp/vision-src/webp-build -G Ninja \
+      -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX=/opt/vision-libs -DCMAKE_INSTALL_LIBDIR=lib \
+      -DBUILD_SHARED_LIBS=ON -DWEBP_BUILD_ANIM_UTILS=OFF -DWEBP_BUILD_CWEBP=OFF -DWEBP_BUILD_DWEBP=OFF \
+      -DWEBP_BUILD_GIF2WEBP=OFF -DWEBP_BUILD_IMG2WEBP=OFF -DWEBP_BUILD_VWEBP=OFF -DWEBP_BUILD_WEBPINFO=OFF \
+      -DWEBP_BUILD_WEBPMUX=OFF -DWEBP_BUILD_EXTRAS=OFF; \
+    cmake --build /tmp/vision-src/webp-build --target install; \
+    rm -rf /tmp/vision-src
+
+WORKDIR /tensorfold
+ARG TF_REPO=https://github.com/ashhart/TensorFold.git
+ARG TF_REF=3d0b1b5043a04b595c9ec5241af0f731054613df
 ARG TF_BUILD_JOBS
-
+RUN git init -q && git fetch --depth 1 "$TF_REPO" "$TF_REF" && \
+    git checkout -q --detach FETCH_HEAD && test "$(git rev-parse HEAD)" = "3d0b1b5043a04b595c9ec5241af0f731054613df"
+COPY patches/flashnext.patch /tmp/flashnext.patch
+RUN git apply --check /tmp/flashnext.patch && git apply --whitespace=nowarn /tmp/flashnext.patch
+RUN /opt/zig/zig build ${TF_BUILD_JOBS:+-j${TF_BUILD_JOBS}} -Dnvcc=/usr/local/cuda/bin/nvcc -Doptimize=fast --prefix /opt/tensorfold native
+# Build libtfgrammar.so (structured output / required tool calls) from the pinned xgrammar release.
 RUN set -eux; \
-    apt-get update -qq; \
-    apt-get install -y --no-install-recommends ca-certificates curl git xz-utils; \
-    rm -rf /var/lib/apt/lists/*; \
-    curl -fsSL "https://ziglang.org/download/${ZIG_VERSION}/zig-aarch64-linux-${ZIG_VERSION}.tar.xz" -o /tmp/zig.tar.xz; \
-    echo "${ZIG_SHA256}  /tmp/zig.tar.xz" | sha256sum -c -; \
-    mkdir -p /opt/zig; \
-    tar -xJf /tmp/zig.tar.xz --strip-components=1 -C /opt/zig; \
-    rm -f /tmp/zig.tar.xz; \
-    mkdir -p /tensorfold; \
-    cd /tensorfold; \
-    git init -q; \
-    git remote add origin "${TF_REPO}"; \
-    git fetch --depth 1 origin "${TF_REF}"; \
-    git checkout -q --detach FETCH_HEAD
+    git clone -q --depth 1 --branch v0.2.8 --recurse-submodules --shallow-submodules \
+      https://github.com/mlc-ai/xgrammar /opt/xgrammar; \
+    test "$(git -C /opt/xgrammar rev-parse HEAD)" = "97787376faee5ed8466cfad57c99855e4ce2f6aa"; \
+    /opt/zig/zig build grammar -Dxgrammar=/opt/xgrammar -Doptimize=ReleaseFast \
+      --prefix /opt/tensorfold -j"${TF_BUILD_JOBS:-$(nproc)}"; \
+    test -s /opt/tensorfold/native/lib/libtfgrammar.so; \
+    rm -rf /opt/xgrammar
 
-# The -Dgpu=spark product build is the one stripped tensorfold-native server for
-# a GB10 (SM12.1), with every model family's kernels including the qwen4 family
-# (Flash Next); it installs to <prefix>/native/bin.
-RUN set -eux; \
-    cd /tensorfold; \
-    /opt/zig/zig build -Dgpu=spark \
-      -Dnvcc=/usr/local/cuda/bin/nvcc \
-      ${TF_BUILD_JOBS:+-j${TF_BUILD_JOBS}} \
-      --prefix /opt/tensorfold
-
-# The dedicated server needs the grammar library and notices from the matching
-# official TensorFold release archive. Both downloads are SHA-256 verified.
-RUN set -eux; \
-    curl -fsSL "${TF_RELEASE_URL}" -o /tmp/tensorfold.tar.gz; \
-    echo "${TF_RELEASE_AARCH64_SHA256}  /tmp/tensorfold.tar.gz" | sha256sum -c -; \
-    mkdir -p /tmp/tensorfold-release /opt/tensorfold/native/lib /opt/tensorfold/share/doc/tensorfold; \
-    tar -xzf /tmp/tensorfold.tar.gz --strip-components=1 -C /tmp/tensorfold-release; \
-    cp -a /tmp/tensorfold-release/lib/libtfgrammar.so /opt/tensorfold/native/lib/; \
-    cp -a /tmp/tensorfold-release/LICENSE /tmp/tensorfold-release/NOTICE \
-          /tmp/tensorfold-release/THIRD_PARTY_NOTICES.md \
-          /tmp/tensorfold-release/LICENSES \
-          /opt/tensorfold/share/doc/tensorfold/ 2>/dev/null || true; \
-    rm -rf /tmp/tensorfold.tar.gz /tmp/tensorfold-release
-
-FROM ${BASE_IMAGE}
-ARG TF_REF
-ARG TF_SM
-COPY --from=builder /opt/tensorfold /opt/tensorfold
-RUN ln -sf /opt/tensorfold/native/bin/tensorfold-native /usr/local/bin/tensorfold-native && \
-    /opt/tensorfold/native/bin/tensorfold-native --version || true
-
-ENV LD_LIBRARY_PATH="/opt/tensorfold/native/lib:${LD_LIBRARY_PATH}" \
-    CUDA_CACHE_PATH="/cache/nv" \
-    TENSORFOLD_NO_UPDATE_CHECK="1"
-
-LABEL org.opencontainers.image.title="Qwen4-35B-A3B FP8 Cyber single-Spark TensorFold" \
-      org.opencontainers.image.source="https://github.com/ashhart/TensorFold" \
-      tf.engine="tensorfold-native" \
-      tf.ref="${TF_REF}" \
-      tf.sm="${TF_SM}"
-
+FROM nvidia/cuda:13.0.2-base-ubuntu24.04
+RUN apt-get update && apt-get install -y --no-install-recommends \
+      ca-certificates libcublas-13-0 libnccl2 \
+    && rm -rf /var/lib/apt/lists/* \
+    && install -d -o ubuntu -g ubuntu /huggingface
+COPY --from=build /opt/tensorfold /opt/tensorfold
+COPY --from=build /opt/vision-libs /opt/vision-libs
+ENV PATH=/opt/tensorfold/native/bin:$PATH \
+    LD_LIBRARY_PATH=/opt/vision-libs/lib:${LD_LIBRARY_PATH:-} \
+    HF_HOME=/huggingface \
+    NVIDIA_DRIVER_CAPABILITIES=compute,utility \
+    TENSORFOLD_LIBTURBOJPEG=/opt/vision-libs/lib/libturbojpeg.so.0 \
+    TENSORFOLD_LIBWEBP=/opt/vision-libs/lib/libwebpdecoder.so.3
+COPY licenses/ /opt/tensorfold/share/doc/licenses/
+COPY NOTICE LICENSE CREDITS.md /opt/tensorfold/share/doc/
+ARG TF_REF=3d0b1b5043a04b595c9ec5241af0f731054613df
+LABEL tf.engine="tensorfold-native" tf.ref="${TF_REF}" tf.sm="121" tf.profile="flashnext-v1"
+ENV CUDA_CACHE_PATH=/cache/nv
+USER ubuntu
+EXPOSE 8080
 ENTRYPOINT ["tensorfold-native"]
+CMD ["--version"]
