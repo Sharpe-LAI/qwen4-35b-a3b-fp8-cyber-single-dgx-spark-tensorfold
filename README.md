@@ -566,11 +566,13 @@ are recorded in [`CHANGELOG.md`](CHANGELOG.md) using the
 
 ## Licenses
 
-Sharpe-LAI's original recipe code is MIT-licensed. The adapted Dockerfile,
-FlashNext runtime settings and patch are covered by [Apache-2.0](licenses/miaai/LICENSE)
-and the applicable [third-party notices](licenses/tensorfold/THIRD_PARTY_NOTICES.md).
-The default image includes these files under `/opt/tensorfold/share/doc/`. The NVIDIA base image and
-its software remain under NVIDIA's terms.
+Everything in this repository — the recipe code, Dockerfiles, scripts, the FlashNext
+patch, and the documentation — is licensed under the **Apache License 2.0** (see
+[LICENSE](LICENSE)). The vendored bundles under `licenses/` and the notices copied
+into the image at `/opt/tensorfold/share/doc/` cover the upstream components:
+TensorFold and its kernel sources (Apache-2.0), the MiaAI-Lab FlashNext adaptation
+(Apache-2.0), and the NVIDIA base image (NVIDIA's terms). See
+[NOTICE](NOTICE) and [CREDITS.md](CREDITS.md) for source links.
 
 The model checkpoint (`sharpe-nl/Qwen4-35B-A3B-FP8-Cyber`, its BF16 base
 `sharpe-nl/Qwen4-35B-A3B-Cyber`, and `Qwen/Qwen4-35B-A3B`) and the optional DFlash2

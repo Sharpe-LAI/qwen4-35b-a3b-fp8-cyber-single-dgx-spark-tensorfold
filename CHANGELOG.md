@@ -9,6 +9,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+### Changed
+
+### Fixed
+
+## [1.1.0] - 2026-12-23
+
+FlashNext optimisations, published benchmark results, and a single Apache-2.0 license.
+
+### Added
+
 - Default to the local FlashNext patch derived from MiaAI-Lab, FP8 KV and built-in MTP.
 - Include attribution, a per-request diagnostic and a separate upstream image for rollback.
 - Full streaming benchmark sweep in the README: decode ×1–×4 (Prose and Python) and
@@ -19,10 +29,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
-README restructured as **Performance ahead of Configuration**: the single-stream
-trial table is replaced by the full streaming sweep, with the old numbers removed.
-
-### Fixed
+- README restructured as **Performance ahead of Configuration**: the single-stream
+  trial table is replaced by the full streaming sweep, with the old numbers removed.
+- Unified the recipe license on **Apache-2.0**: the root `LICENSE` replaces the
+  scaffold's MIT text, and the README states one license for the whole repository.
 
 ## [1.0.0] - 2026-12-23
 
