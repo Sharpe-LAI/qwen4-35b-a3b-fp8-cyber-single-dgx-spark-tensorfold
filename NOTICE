@@ -1,0 +1,26 @@
+Third-party notices
+
+TensorFold engine
+  https://github.com/ashhart/TensorFold
+  Apache License 2.0. The Docker image includes the upstream LICENSE, NOTICE,
+  THIRD_PARTY_NOTICES.md, and LICENSES directory from the pinned release.
+
+Zig toolchain
+  https://ziglang.org/
+  Downloaded and SHA-256 verified during the image build; retain its license.
+
+NVIDIA PyTorch base image
+  https://catalog.ngc.nvidia.com/orgs/nvidia/containers/pytorch
+  NVIDIA software and container terms apply.
+
+Qwen4-35B-A3B FP8 Cyber checkpoint
+  https://huggingface.co/sharpe-nl/Qwen4-35B-A3B-FP8-Cyber
+  Apache License 2.0. FP8 conversion of the Oathburn-abliterated
+  sharpe-nl/Qwen4-35B-A3B-Cyber model, itself based on Qwen/Qwen4-35B-A3B by
+  the Qwen Team (Apache-2.0). Weights are downloaded separately and are not
+  redistributed in this Git repository.
+
+Optional DFlash2 drafter
+  https://huggingface.co/RadixArk/Qwen4-35B-A3B-Dflash2
+  Apache License 2.0; downloaded only when DRAFTS=dflash2. Trained on the base
+  (non-abliterated) Qwen/Qwen4-35B-A3B; experimental on this variant.

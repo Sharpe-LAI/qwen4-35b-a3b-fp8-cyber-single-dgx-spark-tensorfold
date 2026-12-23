@@ -1,0 +1,10 @@
+.env
+model-config.env
+.offline-cache/
+.offline-bundle/
+*.tar
+*.tar.gz
+__pycache__/
+*.py[cod]
+*.log
+.DS_Store
