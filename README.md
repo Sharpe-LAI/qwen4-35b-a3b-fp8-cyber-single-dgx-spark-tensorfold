@@ -11,7 +11,7 @@ original `Qwen/Qwen4-35B-A3B` weights; controlling the whole pipeline end to end
 guarantees that no malicious or third-party components have been introduced into the
 distributed model.
 
-## Disclaimer: read before use
+## ⚠️ Disclaimer: read before use
 
 > **This model is abliterated: its safety alignment has been substantially reduced.** It
 > will comply with many harmful, unethical, offensive, or illegal requests that the
